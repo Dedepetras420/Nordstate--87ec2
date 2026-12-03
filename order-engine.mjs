@@ -1,0 +1,18 @@
+/* Deterministic local order validation. No network or AI calls. */
+export function parseCSV(text){
+ const raw=String(text).replace(/^\uFEFF/,''); const first=raw.split(/\r?\n/)[0]||'';const sep=first.includes('\t')?'\t':first.includes(';')?';':',';
+ let rows=[],row=[],cell='',quoted=false;
+ for(let i=0;i<raw.length;i++){let c=raw[i];if(c==='"'){if(quoted&&raw[i+1]==='"'){cell+='"';i++}else quoted=!quoted}else if(!quoted&&c===sep){row.push(cell.trim());cell=''}else if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&raw[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))rows.push(row);row=[];cell=''}else cell+=c}
+ if(quoted)throw Error('Unclosed quote in CSV');row.push(cell.trim());if(row.some(Boolean))rows.push(row);return rows;
+}
+const normalize=s=>String(s??'').trim().toUpperCase();
+const decimal=v=>{let s=String(v??'').trim();return /^\d+(?:[.,]\d{1,2})?$/.test(s)?Number(s.replace(',','.')):NaN};
+const cents=v=>Math.round(v*100);
+export function catalogFrom(rows){let out={};if(rows[0]&&/^(sku|product code|item code)$/i.test(rows[0][0]))rows=rows.slice(1);if(!rows.length||rows.length>10000)throw Error('Catalog must contain 1–10,000 rows');for(const [sku,name,price] of rows){let k=normalize(sku),p=decimal(price);if(!/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(k)||!name||!Number.isFinite(p)||p>1000000||Object.hasOwn(out,k))throw Error('Invalid or duplicate catalog SKU: '+k);out[k]={name:String(name).slice(0,200),price:p}}return out}
+export function orderFrom(rows){if(rows[0]&&/^(sku|product code|item code)$/i.test(rows[0][0]))rows=rows.slice(1);if(!rows.length||rows.length>500)throw Error('Order must contain 1–500 rows');return rows.map(([sku,quantity,price])=>({sku:normalize(sku),quantity:String(quantity??''),price:String(price??'')}))}
+export function validate(lines,catalog){const counts=new Map();for(const line of lines){const key=normalize(line.sku);counts.set(key,(counts.get(key)||0)+1)}
+ return lines.map(line=>{const sku=normalize(line.sku),q=Number(line.quantity),p=decimal(line.price),item=Object.hasOwn(catalog,sku)?catalog[sku]:null;let errors=[];if(!item)errors.push('Unknown SKU');if(!/^\d+$/.test(String(line.quantity))||!Number.isSafeInteger(q)||q<1||q>1000000)errors.push('Invalid quantity');if(!Number.isFinite(p)||p>1000000)errors.push('Invalid unit price');else if(item&&cents(p)!==cents(item.price))errors.push('Price mismatch');if(counts.get(sku)>1)errors.push('Duplicate SKU');const amount=Number.isSafeInteger(q)&&q>0&&q<=1000000&&Number.isFinite(p)&&p<=1000000?q*cents(p):0;return {...line,sku,name:item?.name||'',expected:item?.price??null,amount,errors}})}
+export function csv(rows){return rows.map(r=>r.map(v=>{let s=String(v??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}).join(',')).join('\r\n')}
+export function extractText(text){const lines=[];for(const raw of String(text).split(/\r?\n/)){const s=raw.trim();const m=s.match(/^([A-Z0-9][A-Z0-9._/-]{0,79})\s*(?:[,;\t|]|\s+)\s*(\d+)\s*(?:[,;\t|]|\s+)\s*(\d+(?:[.,]\d{1,2})?)$/i);if(m&&!/^sku$/i.test(m[1]))lines.push([m[1],m[2],m[3]])}if(!lines.length)throw Error('No supported order lines found. Use SKU, quantity, unit price per line.');return orderFrom(lines)}
+export const sampleCatalog=()=>catalogFrom([['MTR-100','Industrial motor','240'],['PMP-210','Hydraulic pump','420'],['FLT-030','Filter cartridge','36'],['SNS-020','Pressure sensor','85']]);
+export const sampleText='Purchase order PO-1042\nCustomer: Example Industrial Ltd.\nMTR-100,12,240\nPMP-210,8,420\nFLT-030,30,36';
