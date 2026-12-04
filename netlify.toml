@@ -1,5 +1,5 @@
 [build]
-  command = "test -f index.html && test -f business-os.html"
+  command = "test -s index.html && test -s demo.html"
   publish = "."
   ignore = "exit 1"
 
