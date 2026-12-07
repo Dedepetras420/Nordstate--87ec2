@@ -1,0 +1,10 @@
+# NordState paraiškų svetainė
+Pagrindinis puslapis ir Cloudflare Pages Functions. Į GitHub neįrašomi klientų duomenys, gavėjo adresas ar raktai. Forma išjungta iki konfigūracijos.
+
+1. Cloudflare Workers & Pages → Create → Pages → Import an existing Git repository. Pasirinkti šią saugyklą, main, be framework, be build komandos, output ".". Projekto vardas: nordstate-paraiska (jei laisvas). Jei projektas jau prijungtas prie kito hostingo, šis žingsnis vis tiek būtinas Pages Functions veikimui.
+2. Google Apps Script (https://script.google.com/home) → New project. Į Code.gs įkopijuoti setup/gmail-apps-script.gs. Project settings → Script properties: RECIPIENT_EMAIL = pageidaujamas Gmail adresas; FORM_SHARED_SECRET = atsitiktinė ilga paslaptis (mažiausiai 32 simboliai, sugeneruota slaptažodžių tvarkykle). Deploy → New deployment → Web app → Execute as me, Who has access: Anyone. Patvirtinti leidimą siųsti el. laiškus. Nukopijuoti /exec URL. Neviešinti jo ir paslapties.
+3. Cloudflare Turnstile → Add widget, Managed, pridėti tikslų pages.dev domeną. 
+4. Pages projekto Settings → Variables and Secrets (Production): TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY (secret), GMAIL_SCRIPT_URL (secret), FORM_SHARED_SECRET (secret; toks pats kaip Apps Script), INTAKE_ENABLED=true tik po privatumo patikros. Redeploy.
+5. Prieš aktyvuojant: patikrinti MB rekvizitus, duomenų tvarkymo sąlygas su paslaugų teikėjais, privatumo pranešimą, prieigos apsaugą ir duomenų ištrynimo tvarką. Gmail paskyrai įjungti 2FA. Nepateiktų sutarčių užklausas ištrinti po 30 dienų, jei nėra kito pagrindo saugoti. Įsitikinti, kad šie procesai iš tiesų vykdomi. Testuoti tik su išgalvotais duomenimis. Forma nerenka asmens kodo, dokumentų ir detalių apie sveikatą ar teistumą.
+6. Patikrinti, kad testinė užklausa gauta Gmail, o neįjungta ar neteisingai sukonfigūruota sistema nerodo sėkmės. 
+Nė vienas žingsnis, susijęs su Cloudflare ar Google Apps Script paskyra, nėra atliktas vien įkėlus kodą į GitHub. Google taiko MailApp kvotas.
