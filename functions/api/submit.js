@@ -1,48 +1,37 @@
+// Contact-only intake. No financial or identity documents accepted.
+const endpoint="https://docs.google.com/forms/d/e/1FAIpQLSdejdn9DCPPD9A4JLSrKeZdIphUQfNk_cPk0yZMmmXywSFDwA/formResponse";
 const reply=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
-const options={debt:["Iki 10 000 €","10 000–25 000 €","25 000–50 000 €","50 000–100 000 €","Daugiau nei 100 000 €","Nežinau"],bailiff:["Taip","Ne","Nežinau"],income:["Taip","Ne","Nepastovios","Nenoriu nurodyti"],country:["Lietuvoje","Užsienyje","Nenoriu nurodyti"],type:["Kreditai / paskolos","Verslo įsipareigojimai","Sąskaitos","Kelių rūšių skolos","Kita / nenoriu nurodyti"]};
-export async function onRequestPost({request,env}) {
- let stage="REQUEST";
+const consent="Susipažinau su privatumo informacija ir prašau susisiekti.";
+async function throttle(request){
+ // Best-effort per-edge throttling; Google may independently reject abusive requests.
+ const ip=request.headers.get("CF-Connecting-IP");
+ if(!ip)return true;
+ const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip+":"+Math.floor(Date.now()/600000)));
+ const digest=Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,"0")).join("");
+ const key=new Request(new URL("/__contact_rate/"+digest,request.url).href);
+ const cache=caches.default;
+ const prev=await cache.match(key);
+ const count=prev?Number(await prev.text())||0:0;
+ if(count>=4)return false;
+ await cache.put(key,new Response(String(count+1),{headers:{"Cache-Control":"public,max-age=600"}}));
+ return true;
+}
+export async function onRequestPost({request}){
  try{
- if(env.INTAKE_ENABLED!=="true"||!env.TURNSTILE_SECRET_KEY||!env.GMAIL_SCRIPT_URL||!env.FORM_SHARED_SECRET)return reply({ok:false,error:"Užklausų priėmimas dar neaktyvuotas."},503);
  if(request.headers.get("Origin")!==new URL(request.url).origin)return reply({ok:false,error:"Neleistina užklausa."},403);
  if(!request.headers.get("content-type")?.includes("application/json"))return reply({ok:false},415);
- const raw=await request.text();if(raw.length>6000)return reply({ok:false},413);
- const x=JSON.parse(raw);const data={};
- for(const [key,allowed] of Object.entries(options)){const v=x[key]||"";if((key==="debt"&&!v)||(v&&!allowed.includes(v)))return reply({ok:false,error:"Patikrinkite anketos laukus."},400);data[key]=v;}
- data.name=String(x.name||"").trim();data.phone=String(x.phone||"").trim();data.email=String(x.email||"").trim();
- if(x.website||x.consent!==true||!data.name||data.name.length>80||!/^[+0-9 ()-]{7,25}$/.test(data.phone)||data.email.length>120||(data.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)))return reply({ok:false,error:"Patikrinkite kontaktus ir sutikimą."},400);
- const token=String(x.token||"");if(!token||token.length>2048)return reply({ok:false,error:"Atlikite saugumo patikrą."},400);
- stage="TURNSTILE";
- const check=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:String(env.TURNSTILE_SECRET_KEY).trim(),response:token})});const verified=await check.json();
- if(!verified.success||verified.hostname!==new URL(request.url).hostname||verified.action!=="intake")return reply({ok:false,error:"Saugumo patikra nepavyko. Bandykite dar kartą."},400);
- stage="GMAIL_CONFIG";
- const u=new URL(String(env.GMAIL_SCRIPT_URL).trim());
- if(u.protocol!=="https:"||u.hostname!=="script.google.com"||!/^\/macros\/s\/[^/]+\/exec$/.test(u.pathname))return reply({ok:false,error:"Siuntimas nesukonfigūruotas. (NS-01)"},503);
- stage="GMAIL_POST";
- let r=await fetch(u.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({secret:String(env.FORM_SHARED_SECRET).trim(),data}),redirect:"manual"});
- // Apps Script ContentService returns a one-time URL for the response body.
- // Read that response with GET; never forward application credentials.
- for(let i=0;i<3&&[301,302,303].includes(r.status);i++){
-   stage="GMAIL_REDIRECT";
-   const location=r.headers.get("Location");
-   if(!location)return reply({ok:false,error:"Siuntimo serverio atsakymo klaida. (NS-02)"},502);
-   const next=new URL(location,u);
-   if(next.protocol!=="https:"||next.hostname!=="script.googleusercontent.com"||next.port||next.username||next.password){
-     console.warn("NordState: unexpected response redirect");
-     return reply({ok:false,error:"Siuntimo serverio prieigos klaida. (NS-03)"},502);
-   }
-   r=await fetch(next.toString(),{method:"GET",headers:{"Accept":"application/json"},redirect:"manual"});
- }
- stage="GMAIL_RESPONSE";
- if(!r.ok){console.warn("NordState: mail relay HTTP",r.status);return reply({ok:false,error:"Siuntimo serveris nepasiekiamas. (NS-04)"},502);}
- const contentType=r.headers.get("content-type")||"";
- if(!contentType.toLowerCase().includes("application/json"))return reply({ok:false,error:"Siuntimo serveris grąžino netinkamą atsakymą. (NS-05)"},502);
- const result=await r.json();
- if(result?.ok!==true)return reply({ok:false,error:"Siuntimo serveris nepatvirtino užklausos. (NS-06)"},502);
+ const raw=await request.text();if(raw.length>1500)return reply({ok:false,error:"Per ilga užklausa."},413);
+ let x;try{x=JSON.parse(raw)}catch{return reply({ok:false,error:"Netinkama užklausa."},400)}
+ if(!x||typeof x!=="object"||Array.isArray(x)||Object.keys(x).some(k=>!["name","phone","email","consent","website"].includes(k)))return reply({ok:false,error:"Netinkama užklausa."},400);
+ const name=typeof x.name==="string"?x.name.trim():"",phone=typeof x.phone==="string"?x.phone.trim():"",email=typeof x.email==="string"?x.email.trim():"";
+ if(x.website||x.consent!==true||!name||name.length>80||/[\r\n]/.test(name)||!/^[+0-9 ()-]{7,25}$/.test(phone)||phone.replace(/\D/g,"").length<7||email.length>120||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))return reply({ok:false,error:"Patikrinkite kontaktus ir sutikimą."},400);
+ if(!await throttle(request))return reply({ok:false,error:"Per daug užklausų. Pabandykite vėliau."},429);
+ const body=new URLSearchParams({"entry.1084222565":name,"entry.1452411959":phone,"entry.455269935":email,"entry.822231609":consent,"fvv":"1","pageHistory":"0"});
+ const r=await fetch(endpoint+"?hl=en",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept-Language":"en"},body,redirect:"error",signal:AbortSignal.timeout(12000)});
+ const page=await r.text();
+ // Do not infer success from HTTP 200: Google may return a validation or sign-in page.
+ const accepted=r.ok&&(/Your response has been recorded\.?|Your response was recorded\.?|Jūsų atsakymas įrašytas|Jūsų atsakymas buvo įrašytas/i.test(page))&&!/<form[^>]+action="[^"]*\/formResponse/i.test(page);
+ if(!accepted){console.warn("NordState form acknowledgement not confirmed",r.status);return reply({ok:false,error:"Nepavyko patvirtinti užklausos gavimo. Kreipkitės el. paštu arba naudokite atskirą anketą."},502)}
  return reply({ok:true});
- }catch{
- console.warn("NordState: request failed at",stage);
- const code=({REQUEST:"NS-10",TURNSTILE:"NS-11",GMAIL_CONFIG:"NS-01",GMAIL_POST:"NS-12",GMAIL_REDIRECT:"NS-02",GMAIL_RESPONSE:"NS-05"})[stage]||"NS-99";
- return reply({ok:false,error:"Nepavyko pateikti. Bandykite vėliau. ("+code+")"},500);
- }
+ }catch{console.warn("NordState contact relay failed");return reply({ok:false,error:"Nepavyko patvirtinti užklausos gavimo. Kreipkitės el. paštu arba naudokite atskirą anketą."},502)}
 }
