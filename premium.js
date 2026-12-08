@@ -1,0 +1,13 @@
+(()=>{'use strict';
+const q=(s)=>document.querySelector(s),qa=(s)=>[...document.querySelectorAll(s)];
+const toggle=q('.menu-toggle'),menu=q('#mobile-menu');
+if(toggle&&menu){const set=(open)=>{toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Uždaryti navigaciją':'Atidaryti navigaciją');menu.hidden=!open};toggle.addEventListener('click',()=>set(menu.hidden));qa('#mobile-menu a').forEach(a=>a.addEventListener('click',()=>set(false)));document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});window.addEventListener('resize',()=>{if(innerWidth>900)set(false)})}
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!reduce&&'IntersectionObserver' in window){document.documentElement.classList.add('motion-ready');const observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in-view');observer.unobserve(e.target)}}),{threshold:.08});qa('[data-reveal]').forEach(x=>observer.observe(x))}
+const visual=q('.premium-visual');if(visual&&!reduce&&window.matchMedia('(pointer:fine)').matches){visual.addEventListener('pointermove',e=>{const r=visual.getBoundingClientRect();visual.style.setProperty('--mx',((e.clientX-r.left)/r.width-.5)*18+'px');visual.style.setProperty('--my',((e.clientY-r.top)/r.height-.5)*14+'px')});visual.addEventListener('pointerleave',()=>{visual.style.setProperty('--mx','0px');visual.style.setProperty('--my','0px')})}
+const amount=q('#calc-amount'),months=q('#calc-months'),rate=q('#calc-rate');
+const money=(n,d=0)=>new Intl.NumberFormat('lt-LT',{minimumFractionDigits:d,maximumFractionDigits:d}).format(n)+' €';
+function calculate(){if(!amount||!months||!rate)return;const p=Number(amount.value),n=Number(months.value),a=Number(rate.value),r=a/1200,m=r===0?p/n:p*r/(1-Math.pow(1+r,-n)),total=m*n,interest=Math.max(0,total-p),share=p/total*100;q('#calc-amount-text').textContent=money(p);q('#calc-months-text').textContent=n+' mėn.';q('#calc-rate-text').textContent=new Intl.NumberFormat('lt-LT',{maximumFractionDigits:1}).format(a)+' %';q('#calc-monthly').textContent=money(m,2);q('#calc-principal').textContent=money(p,2);q('#calc-interest').textContent=money(interest,2);q('#calc-total').textContent=money(total,2);q('#calc-principal-bar').style.width=share+'%';q('#calc-interest-bar').style.width=(100-share)+'%'}
+[amount,months,rate].filter(Boolean).forEach(el=>el.addEventListener('input',calculate));calculate();
+if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{})})}
+})();
