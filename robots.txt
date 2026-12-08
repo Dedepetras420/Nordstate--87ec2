@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://nordstate-paraiska.pages.dev/sitemap.xml
